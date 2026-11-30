@@ -279,9 +279,13 @@ export class WebSocketReliable extends EventEmitter {
         // release resources!
         this._queueing.length = 0;
         this._queueingBytes = 0;
-        this.onClose(error);
-        // Reset _opened in last to allow to differenciate in onClose an error while connecting OR while connected
-        this._opened = false;
+        try {
+            this.onClose(error);
+        } finally {
+            // Reset _opened in last to allow to differenciate in onClose an error while connecting OR while connected,
+            // and even if onClose throws: otherwise the next connection would be seen as already established
+            this._opened = false;
+        }
     }
 
     private _send(message: string | ArrayBuffer | ArrayBufferView) {

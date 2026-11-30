@@ -557,6 +557,24 @@ describe('WebSocketReliable', () => {
             expect(socket().send).not.toHaveBeenCalled();
         });
 
+        it('should reset the state even if onClose throws', () => {
+            const { ws, onClose } = connect();
+            onClose.mockImplementationOnce(() => {
+                throw Error('onClose failure');
+            });
+            expect(() => ws.close()).toThrow('onClose failure');
+            expect(ws.closed).toBe(true);
+            expect(ws.opened).toBe(false);
+
+            // the next connection queues the messages until it is established
+            ws.open(url);
+            ws.send('Hello');
+            expect(socket().send).not.toHaveBeenCalled();
+            expect(ws.queueing).toEqual(['Hello']);
+            socket().accept();
+            expect(socket().send.mock.calls).toEqual([['Hello']]);
+        });
+
         it('should log the error by default', () => {
             const ws = new WebSocketReliable(url);
             const logs: Array<{ level: LogLevel; args: unknown[] }> = [];
