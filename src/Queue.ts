@@ -31,8 +31,13 @@ export class Queue<Type> {
      * Set a maximum capacity for the queue,
      * if you push new value exceding this capacity the firsts are removed (FIFO)
      * if set to undefined the queue is unlimited
+     * @throws Error if value is negative or NaN
      */
     set capacity(value: number | undefined) {
+        // !(value >= 0) rather than value < 0 to reject NaN too
+        if (value != null && !(value >= 0)) {
+            throw Error('capacity cannot be negative or NaN');
+        }
         this._capacity = value;
         if (value != null && this._queue.length > value) {
             this._queue.splice(0, this._queue.length - value);
@@ -65,10 +70,12 @@ export class Queue<Type> {
     /**
      * Instanciate a new queue object with the type passed as template
      * @param capacity if set it limits the size of the queue, any exceding element pops the first element pushed (FIFO)
+     * @throws Error if capacity is negative or NaN
      */
     constructor(capacity?: number) {
-        this._capacity = capacity;
+        // create the queue first, the capacity setter uses it
         this._queue = new Array<Type>();
+        this.capacity = capacity;
     }
 
     /**
@@ -77,7 +84,8 @@ export class Queue<Type> {
      * @returns this
      */
     push(value: Type): Queue<Type> {
-        if (this._capacity != null && this._queue.push(value) > this._capacity) {
+        // push always, a queue without capacity is unlimited
+        if (this._queue.push(value) > (this._capacity ?? Infinity)) {
             this.pop();
         }
         return this;
