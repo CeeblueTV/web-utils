@@ -205,6 +205,22 @@ a=end-of-candidates`;
                 expect(sdp[1]).toEqual({ m: 'video 9 RTP/AVP 96' });
             });
 
+            it('should not share multiple session fingerprints between the media descriptions', () => {
+                const sdp = SDP.fromString(
+                    'a=fingerprint:sha-1 AA\na=fingerprint:sha-256 BB\nm=audio 9 RTP/AVP 0\nm=video 9 RTP/AVP 96'
+                );
+                expect(sdp.fingerprint).toEqual(['sha-1 AA', 'sha-256 BB']);
+                expect(sdp[0].fingerprint).toEqual(['sha-1 AA', 'sha-256 BB']);
+                expect(sdp[1].fingerprint).toEqual(['sha-1 AA', 'sha-256 BB']);
+
+                // a change on a media description changes neither the session nor the other media description
+                SDP.removeAttribute(sdp[0], 'fingerprint:sha-1 AA');
+                SDP.addAttribute(sdp[1], 'fingerprint:sha-512 CC');
+                expect(sdp[0].fingerprint).toBe('sha-256 BB');
+                expect(sdp[1].fingerprint).toEqual(['sha-1 AA', 'sha-256 BB', 'sha-512 CC']);
+                expect(sdp.fingerprint).toEqual(['sha-1 AA', 'sha-256 BB']);
+            });
+
             it('should not use the fingerprint of a media description for the next ones', () => {
                 const sdp = SDP.fromString('m=audio 9 RTP/AVP 0\na=fingerprint:sha-256 AA\nm=video 9 RTP/AVP 96');
                 expect(sdp.fingerprint).toBeUndefined();

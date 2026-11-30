@@ -87,7 +87,9 @@ export const SDP = {
         }
         const sdp = new Array<any>();
         let media: any = sdp;
-        let fingerprint;
+        let fingerprint: any;
+        // copy an array of fingerprints, otherwise a change on a media would change the session and the other medias
+        const inherit = () => (Array.isArray(fingerprint) ? fingerprint.slice() : fingerprint);
         for (let line of lines.toString().split('\n')) {
             line = line.trim();
             if (!line) {
@@ -110,7 +112,7 @@ export const SDP = {
                 }
                 case 'm':
                     if (sdp.length && fingerprint && !sdp[sdp.length - 1].fingerprint) {
-                        media.fingerprint = fingerprint;
+                        media.fingerprint = inherit();
                     }
                     sdp.push((media = { m: value }));
                     break;
@@ -119,7 +121,7 @@ export const SDP = {
             }
         }
         if (sdp.length && fingerprint && !sdp[sdp.length - 1].fingerprint) {
-            media.fingerprint = fingerprint;
+            media.fingerprint = inherit();
         }
         return sdp;
     },
