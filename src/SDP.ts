@@ -33,7 +33,7 @@ export const SDP = {
      * @returns SDP object representation, iterable through media description
      * @example
      * [
-     *    group: "DUNBLE 0 1",
+     *    group: "BUNDLE 0 1",
      *    o: "- 1699450751193623 0 IN IP4 0.0.0.0",
      *    s: "-",
      *    t: "0 0",
@@ -53,7 +53,7 @@ export const SDP = {
      *       rtcp-rsize: "",
      *       rtpmap: "111 opus/48000/2",
      *       rtcp-fb: "111 nack",
-     *       id: "0",
+     *       mid: "0",
      *       fmtp: "111 minptime=10;useinbandfec=1",
      *       candidate: "1 1 udp 2130706431 89.105.221.108 56643 typ host",
      *       end-of-candidates: ""
@@ -101,7 +101,7 @@ export const SDP = {
                     if (!value) {
                         continue;
                     } // empty attribute!
-                    key = this.addAttribute(media, value);
+                    key = SDP.addAttribute(media, value);
                     // save fingerprint to repeat it in medias
                     if (sdp === media && key.toLowerCase() === 'fingerprint') {
                         fingerprint = media.fingerprint;
@@ -163,7 +163,8 @@ export const SDP = {
                 if (key.length > 1) {
                     // when key is superior to 1 letter it's a attribute!
                     lines += 'a=' + key;
-                    if (line) {
+                    // only an empty string is an attribute without value, 0 is a value
+                    if (line !== '') {
                         lines += ':';
                     }
                 } else {
@@ -173,7 +174,7 @@ export const SDP = {
             }
         }
         for (const media of medias) {
-            lines += this.toString(media);
+            lines += SDP.toString(media);
         }
         return lines;
     },
@@ -206,7 +207,10 @@ export const SDP = {
     /**
      * While it's possible to delete a attribute manually on the SDP object representation with a delete sdp.key,
      * we could prefer remove only a value in a sdp.key array containing multiple values.
-     * Like opposite to addAttribute this method allows to remove an unique attribute value.
+     * Like opposite to addAttribute this method allows to remove an unique attribute value:
+     *  - if the key's attribute is an Array it removes the value from it,
+     *    and morphs it back to a simple value when only one remains
+     *  - if the key's attribute is a simple value it removes the attribute only if the value matches
      * @param sdp the SDP object representation on which removed the attribute
      * @param attribute the string attribut in a format "key:value" or just "key" to remove the whole attribute and all its values
      * @returns the key part of the attribute removed (or if value is empty it returns the same attribute as passed in argument)
@@ -214,18 +218,22 @@ export const SDP = {
     removeAttribute(sdp: object, attribute: string): string {
         const a = SDP.parseAttribute(attribute);
         const obj: any = sdp;
+        const current = obj[a.key];
         if (a.value === undefined) {
-            delete obj[attribute];
-            return attribute;
-        }
-        const current = obj[attribute];
-        if (Array.isArray(a.value)) {
-            const i = current.findIndex((current: string) => current === a.value);
+            delete obj[a.key];
+        } else if (Array.isArray(current)) {
+            const i = current.indexOf(a.value);
             if (i >= 0) {
                 current.splice(i, 1);
             }
+            if (current.length === 1) {
+                // same representation as addAttribute, an Array only for multiple values
+                obj[a.key] = current[0];
+            } else if (!current.length) {
+                delete obj[a.key];
+            }
         } else if (current === a.value) {
-            delete obj[attribute];
+            delete obj[a.key];
         }
         return a.key;
     },
