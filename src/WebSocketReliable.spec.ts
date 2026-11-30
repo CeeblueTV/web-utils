@@ -236,158 +236,105 @@ describe('WebSocketReliable', () => {
     });
 
     describe('open on a socket not closed', () => {
-        it('should close the current connection before to open the new one', () => {
-            const { ws, onClose } = connect();
-            const first = socket();
-            const states: boolean[] = [];
-            onClose.mockImplementation(() => states.push(ws.opened, ws.closed));
-
-            const otherUrl = 'ws://other.com/';
-            expect(ws.open(otherUrl)).toBe(ws);
-            // current connection is closed properly
-            expect(first.close).toHaveBeenCalledTimes(1);
-            expect(onClose).toHaveBeenCalledTimes(1);
-            expect(onClose).toHaveBeenCalledWith(undefined);
-            expect(states).toEqual([true, true]);
-            // and replaced by the new one
-            expect(FakeWebSocket.instances).toHaveLength(2);
-            expect(socket()).not.toBe(first);
-            expect(ws.url).toBe(otherUrl);
-            expect(ws.closed).toBe(false);
-            expect(ws.opened).toBe(false);
-            expect(ws.readyState).toBe(0);
-        });
-
-        it('should not listen anymore the previous socket', () => {
-            const { ws, onClose } = connect();
-            const first = socket();
-            ws.open(url);
-            expect(first.onopen).toBeNull();
-            expect(first.onmessage).toBeNull();
-            expect(first.onclose).toBeNull();
-
-            // the new connection works alone
-            const onOpen = vi.fn();
-            const onMessage = vi.fn();
-            ws.onOpen = onOpen;
-            ws.onMessage = onMessage;
-            socket().accept();
-            socket().receive('Hello');
-            ws.send('World');
-            expect(onOpen).toHaveBeenCalledTimes(1);
-            expect(onMessage).toHaveBeenCalledWith('Hello');
-            expect(socket().send).toHaveBeenCalledWith('World');
-            expect(first.send).not.toHaveBeenCalled();
-            expect(onClose).toHaveBeenCalledTimes(1);
-            expect(ws.opened).toBe(true);
-        });
-
-        it('should close a connection not yet established', () => {
-            const { ws, onClose } = connect(false);
-            const first = socket();
-            ws.open(url);
-            expect(first.close).toHaveBeenCalledTimes(1);
-            expect(first.onopen).toBeNull();
-            expect(onClose).toHaveBeenCalledTimes(1);
-            expect(onClose).toHaveBeenCalledWith(undefined);
-            expect(ws.closed).toBe(false);
-
-            socket().accept();
-            expect(ws.opened).toBe(true);
-        });
-
-        it('should drop the messages queued for the previous connection', () => {
-            const { ws } = connect(false);
-            ws.send('Hello');
-            ws.open(url);
-            expect(ws.queueing).toEqual([]);
-            expect(ws.bufferedAmount).toBe(0);
-
-            ws.send('World');
-            socket().accept();
-            expect(socket().send.mock.calls).toEqual([['World']]);
-        });
-
-        it('should stay closed when the WebSocket creation fails', () => {
-            const { ws, onClose } = connect();
-            const first = socket();
-            expect(() => ws.open('http://example.com')).toThrow('Invalid url');
-            // current connection has been closed properly before the failure
-            expect(first.close).toHaveBeenCalledTimes(1);
-            expect(onClose).toHaveBeenCalledTimes(1);
-            expect(onClose).toHaveBeenCalledWith(undefined);
-            expect(FakeWebSocket.instances).toHaveLength(1);
-            expect(ws.closed).toBe(true);
-            expect(ws.opened).toBe(false);
-            expect(() => ws.send('Hello')).toThrow('Open socket before to send data');
-
-            // and can be opened with a valid url
-            ws.open(url);
-            expect(FakeWebSocket.instances).toHaveLength(2);
-            expect(ws.closed).toBe(false);
-            socket().accept();
-            expect(ws.opened).toBe(true);
-        });
-
-        it('should stay usable when onClose throws', () => {
-            const { ws, onClose } = connect();
-            onClose.mockImplementationOnce(() => {
-                throw Error('onClose failure');
-            });
-            expect(() => ws.open(url)).toThrow('onClose failure');
-            expect(ws.closed).toBe(true);
-
-            ws.open(url);
-            expect(ws.closed).toBe(false);
-            socket().accept();
-            expect(ws.opened).toBe(true);
-        });
-
-        it('should refuse an open called from onClose', () => {
-            const { ws, onClose } = connect();
-            const first = socket();
+        /**
+         * Intercept the logs of the socket, nothing is displayed
+         */
+        function interceptLogs(ws: WebSocketReliable): Array<{ level: LogLevel; args: unknown[] }> {
             const logs: Array<{ level: LogLevel; args: unknown[] }> = [];
             ws.log.on = (level, args) => {
                 logs.push({ level, args: args.slice() });
-                args.length = 0; // intercept the log, nothing is displayed
+                args.length = 0;
             };
-            // immediate reconnection on close
-            onClose.mockImplementation(() => ws.open(url));
+            return logs;
+        }
 
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('should refuse to open a socket already connected', () => {
+            const { ws, onClose } = connect();
+            const logs = interceptLogs(ws);
             const otherUrl = 'ws://other.com/';
-            ws.open(otherUrl);
-            expect(onClose).toHaveBeenCalledTimes(1);
-            expect(first.close).toHaveBeenCalledTimes(1);
-            // only the connection explicitly opened is created, the open from onClose is refused with an error log
-            expect(FakeWebSocket.instances).toHaveLength(2);
+
+            expect(ws.open(otherUrl)).toBe(ws);
             expect(logs).toEqual([
-                { level: LogLevel.ERROR, args: [`WebSocketReliable is already opening a connection to ${otherUrl}`] }
+                {
+                    level: LogLevel.ERROR,
+                    args: [`WebSocketReliable is already opened on ${url}, close it before to open ${otherUrl}`]
+                }
             ]);
+            // nothing has changed, current connection is kept and no event is fired
+            expect(FakeWebSocket.instances).toHaveLength(1);
             expect(socket().close).not.toHaveBeenCalled();
+            expect(onClose).not.toHaveBeenCalled();
+            expect(ws.url).toBe(url);
+            expect(ws.opened).toBe(true);
+            expect(ws.closed).toBe(false);
+
+            ws.send('Hello');
+            expect(socket().send).toHaveBeenCalledWith('Hello');
+        });
+
+        it('should refuse to open a socket which is connecting', () => {
+            const { ws, onClose } = connect(false);
+            const logs = interceptLogs(ws);
+            ws.send('Hello');
+
+            ws.open(url);
+            expect(logs).toHaveLength(1);
+            expect(logs[0].level).toBe(LogLevel.ERROR);
+            expect(FakeWebSocket.instances).toHaveLength(1);
+            expect(onClose).not.toHaveBeenCalled();
+            // messages stay queued for the connection in progress
+            expect(ws.queueing).toEqual(['Hello']);
+
+            socket().accept();
+            expect(ws.opened).toBe(true);
+            expect(socket().send.mock.calls).toEqual([['Hello']]);
+        });
+
+        it('should refuse without trying to create a WebSocket', () => {
+            const { ws } = connect();
+            const logs = interceptLogs(ws);
+            // an invalid url throws only when the socket is closed
+            expect(() => ws.open('http://example.com')).not.toThrow();
+            expect(logs).toHaveLength(1);
+            expect(ws.opened).toBe(true);
+        });
+
+        it('should open another connection after a close', () => {
+            const { ws, onClose } = connect();
+            const first = socket();
+            const logs = interceptLogs(ws);
+            const otherUrl = 'ws://other.com/';
+
+            ws.close();
+            ws.open(otherUrl);
+            expect(logs).toEqual([]);
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(onClose).toHaveBeenCalledWith(undefined);
+            expect(first.close).toHaveBeenCalledTimes(1);
+            expect(FakeWebSocket.instances).toHaveLength(2);
             expect(ws.url).toBe(otherUrl);
             expect(ws.closed).toBe(false);
             expect(ws.opened).toBe(false);
 
-            const onOpen = vi.fn();
-            ws.onOpen = onOpen;
             socket().accept();
-            expect(onOpen).toHaveBeenCalledTimes(1);
-            expect(ws.opened).toBe(true);
-
-            // an open outside of onClose is accepted again
-            onClose.mockImplementation(() => {});
-            ws.open(url);
-            expect(FakeWebSocket.instances).toHaveLength(3);
-            expect(logs).toHaveLength(1);
+            ws.send('Hello');
+            expect(socket().send).toHaveBeenCalledWith('Hello');
+            expect(first.send).not.toHaveBeenCalled();
         });
 
-        it('should reopen once from onClose after a disconnection', () => {
+        it('should reopen from onClose after a disconnection', () => {
             const { ws, onClose } = connect();
             const first = socket();
+            const logs = interceptLogs(ws);
             // immediate reconnection on close
             onClose.mockImplementation(() => ws.open(url));
 
             first.disconnect(1006);
+            expect(logs).toEqual([]);
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(FakeWebSocket.instances).toHaveLength(2);
             expect(socket().close).not.toHaveBeenCalled();
@@ -396,6 +343,34 @@ describe('WebSocketReliable', () => {
 
             socket().accept();
             expect(ws.opened).toBe(true);
+        });
+
+        it('should not loop with a handler which reconnects on every close', () => {
+            vi.useFakeTimers();
+            const { ws, onClose } = connect();
+            const logs = interceptLogs(ws);
+            // reconnection one second after any close, with or without error
+            onClose.mockImplementation(() => setTimeout(() => ws.open(url), 1000));
+
+            // an open on the connected socket fires no close, so no reconnection
+            ws.open(url);
+            vi.advanceTimersByTime(10000);
+            expect(onClose).not.toHaveBeenCalled();
+            expect(FakeWebSocket.instances).toHaveLength(1);
+            expect(logs).toHaveLength(1);
+
+            // change of connection: the reconnection scheduled by the close is refused, the new connection is kept
+            const otherUrl = 'ws://other.com/';
+            ws.close();
+            ws.open(otherUrl);
+            socket().accept();
+            vi.advanceTimersByTime(10000);
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(FakeWebSocket.instances).toHaveLength(2);
+            expect(socket().close).not.toHaveBeenCalled();
+            expect(ws.url).toBe(otherUrl);
+            expect(ws.opened).toBe(true);
+            expect(logs).toHaveLength(2);
         });
     });
 

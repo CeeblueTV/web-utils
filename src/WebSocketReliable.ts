@@ -37,7 +37,7 @@ export type WebSocketReliableError =
  *    if(error) {
  *       console.error(error);
  *       // reconnection attempt every seconds, only on error:
- *       // without error the close is intentional (call to close, or to open to change of connection)
+ *       // without error the close is intentional (call to close)
  *       setTimeout(() => ws.open(url), 1000);
  *    }
  * }
@@ -147,7 +147,6 @@ export class WebSocketReliable extends EventEmitter {
         return this._queueing;
     }
 
-    private _openingURL?: string;
     private _opened: boolean;
     private _closed: boolean;
     private _queueing: Array<string | ArrayBuffer | ArrayBufferView>;
@@ -174,26 +173,20 @@ export class WebSocketReliable extends EventEmitter {
 
     /**
      * Open a WebSocket connection.
-     * If the socket is already connected or connecting, its current connection is closed first:
-     * {@link onClose} is fired without error and the queued messages are dropped.
-     * A call to open from this onClose is refused with an error log.
+     * The socket has to be closed: a call on a socket already connected or connecting is refused with an error log,
+     * call {@link close} before to open another connection.
      * @param url url of the websocket endpoint
      * @returns this
      */
     open(url: URL | string, protocols?: string | string[]): WebSocketReliable {
-        if (this._openingURL) {
-            this.log(`WebSocketReliable is already opening a connection to ${this._openingURL}`).error();
+        if (!this._closed) {
+            // Refuse rather than replace the connection: no hidden onClose, on which a reconnection could loop,
+            // and the previous socket can't stay connected with its handlers
+            this.log(`WebSocketReliable is already opened on ${this.url}, close it before to open ${url}`).error();
             return this;
         }
-        let ws: WebSocket;
-        this._openingURL = url.toString();
-        try {
-            this.close();
-            ws = this._ws = new WebSocket(url, protocols);
-        } finally {
-            // reset it even on failure (invalid url, onClose which throws), otherwise no open would be possible anymore
-            this._openingURL = undefined;
-        }
+        // Create the WebSocket first: it throws on an invalid url, in which case the socket has to stay closed
+        const ws = (this._ws = new WebSocket(url, protocols));
         this._closed = false;
         ws.binaryType = this.binaryType;
         ws.onmessage = e => {
