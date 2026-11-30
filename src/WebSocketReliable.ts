@@ -33,12 +33,13 @@ export type WebSocketReliableError =
  * if need to purge it or remove some queued message. Use it all together can help to prioritize messages or control overload.
  * @example
  * const ws = new WebSocketReliable(url);
- * ws.onClose = (error?:string) => {
+ * ws.onClose = (error?:WebSocketReliableError) => {
  *    if(error) {
  *       console.error(error);
+ *       // reconnection attempt every seconds, only on error:
+ *       // without error the close is intentional (call to close, or to open to change of connection)
+ *       setTimeout(() => ws.open(url), 1000);
  *    }
- *    // reconnection attempt every seconds
- *    setTimeout(() => ws.open(url), 1000);
  * }
  * ws.onMessage = (message:string) => {
  *    console.log(message);
@@ -146,6 +147,7 @@ export class WebSocketReliable extends EventEmitter {
         return this._queueing;
     }
 
+    private _openingURL?: string;
     private _opened: boolean;
     private _closed: boolean;
     private _queueing: Array<string | ArrayBuffer | ArrayBufferView>;
@@ -171,13 +173,28 @@ export class WebSocketReliable extends EventEmitter {
     }
 
     /**
-     * Open a WebSocket connection
+     * Open a WebSocket connection.
+     * If the socket is already connected or connecting, its current connection is closed first:
+     * {@link onClose} is fired without error and the queued messages are dropped.
+     * A call to open from this onClose is refused with an error log.
      * @param url url of the websocket endpoint
      * @returns this
      */
-    open(url: URL | string, protocols?: string | string[]) {
+    open(url: URL | string, protocols?: string | string[]): WebSocketReliable {
+        if (this._openingURL) {
+            this.log(`WebSocketReliable is already opening a connection to ${this._openingURL}`).error();
+            return this;
+        }
+        let ws: WebSocket;
+        this._openingURL = url.toString();
+        try {
+            this.close();
+            ws = this._ws = new WebSocket(url, protocols);
+        } finally {
+            // reset it even on failure (invalid url, onClose which throws), otherwise no open would be possible anymore
+            this._openingURL = undefined;
+        }
         this._closed = false;
-        const ws = (this._ws = new WebSocket(url, protocols));
         ws.binaryType = this.binaryType;
         ws.onmessage = e => {
             this._recvByteRate.addBytes(e.data.byteLength ?? e.data.length);
@@ -225,7 +242,7 @@ export class WebSocketReliable extends EventEmitter {
      * @param queueing When set it reports the sending to a more later call to flush
      * @returns this
      */
-    send(message: string | ArrayBuffer | ArrayBufferView, queueing: boolean = false) {
+    send(message: string | ArrayBuffer | ArrayBufferView, queueing: boolean = false): WebSocketReliable {
         if (this._closed) {
             throw Error('Open socket before to send data');
         }
@@ -239,13 +256,16 @@ export class WebSocketReliable extends EventEmitter {
     }
 
     /**
-     * Send queueing messages
+     * Send queueing messages, does nothing while the connection is not established:
+     * messages stay queued and are sent on connection
      */
     flush() {
-        if (this._ws) {
-            for (const message of this._queueing) {
-                this._send(message);
-            }
+        if (!this._opened) {
+            // a WebSocket throws if a message is sent while connecting
+            return;
+        }
+        for (const message of this._queueing) {
+            this._send(message);
         }
         this._queueing.length = 0;
         this._queueingBytes = 0;
@@ -262,8 +282,8 @@ export class WebSocketReliable extends EventEmitter {
         this._closed = true;
         this._ws.onopen = this._ws.onclose = this._ws.onmessage = null; // otherwise can receive message AFTER close!
         this._ws.close(); // Don't set to undefined to keep this._ws properties valid!
-        // release resources!
 
+        // release resources!
         this._queueing.length = 0;
         this._queueingBytes = 0;
         this.onClose(error);
