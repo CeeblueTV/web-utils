@@ -14,21 +14,21 @@ import { Queue } from './Queue';
  */
 export class Numbers extends Queue<number> {
     /**
-     * minimum value in the collection, or 0 if colleciton is empty
+     * minimum value in the collection, or 0 if collection is empty
      */
     get minimum(): number {
-        return this._min;
+        return this._min <= this._max ? this._min : 0;
     }
 
     /**
-     * maximum value in the collection, or 0 if colleciton is empty
+     * maximum value in the collection, or 0 if collection is empty
      */
     get maximum(): number {
-        return this._max;
+        return this._max >= this._min ? this._max : 0;
     }
 
     /**
-     * average value of the collection, or 0 if collection if empty
+     * average value of the collection, or 0 if collection is empty
      */
     get average(): number {
         if (this._average == null) {
@@ -39,8 +39,12 @@ export class Numbers extends Queue<number> {
 
     private _average?: number;
     private _sum: number = 0;
-    private _min: number = 0;
-    private _max: number = 0;
+    // Start from the opposite infinite to get the first value pushed always assigned to both,
+    // with no need to check if the collection is empty.
+    // While the collection is empty they stay crossed: _min > _max
+    private _min: number = Infinity;
+    private _max: number = -Infinity;
+
     /**
      * Instantiate the collection of the number
      * @param capacity if set it limits the number of values stored, any exceding number pops the first number pushed (FIFO)
@@ -53,15 +57,16 @@ export class Numbers extends Queue<number> {
      * Push a value to the back to the collection
      * @param value number to add
      * @returns this
+     * @throws Error if value is NaN
      */
     push(value: number): Numbers {
-        if (value > this._max) {
-            this._max = value;
-        } else if (value < this._min) {
-            this._min = value;
+        if (isNaN(value)) {
+            throw Error('NaN value cannot be pushed');
         }
+        this._updateMinMax(value);
         this._average = undefined;
         this._sum += value;
+        // can call pop if capacity is exceeded
         super.push(value);
         return this;
     }
@@ -71,14 +76,17 @@ export class Numbers extends Queue<number> {
      * @returns the front number removed
      */
     pop(): number | undefined {
-        const front = super.pop();
-        if (front === this._max) {
-            this._max = Math.max(0, ...this);
-        } else if (front === this._min) {
-            this._min = Math.min(0, ...this);
+        if (!this.size) {
+            return;
         }
+        const front = super.pop() as number;
         this._average = undefined;
-        this._sum -= front || 0;
+        this._sum -= front;
+        // The sum is not finite when an infinite value is or was in the collection, or after an overflow:
+        // it can't be fixed by a subtraction and has to be computed again
+        if (front === this._max || front === this._min || !Number.isFinite(this._sum)) {
+            this._compute();
+        }
         return front;
     }
 
@@ -87,8 +95,38 @@ export class Numbers extends Queue<number> {
      * @returns this
      */
     clear() {
-        this._min = this._max = this._sum = 0;
         super.clear();
+        this._compute();
         return this;
+    }
+
+    protected _remove(index: number, count: number) {
+        super._remove(index, count);
+        this._compute();
+    }
+
+    /**
+     * Compute again sum, minimum and maximum from the values of the collection
+     */
+    private _compute() {
+        this._average = undefined;
+        this._sum = 0;
+        this._min = Infinity;
+        this._max = -Infinity;
+        // no Math.min(...this) or Math.max(...this) here, it overflows the stack with a large collection
+        for (const value of this) {
+            this._sum += value;
+            this._updateMinMax(value);
+        }
+    }
+
+    private _updateMinMax(value: number) {
+        // No else here, the first value is both minimum and maximum
+        if (value > this._max) {
+            this._max = value;
+        }
+        if (value < this._min) {
+            this._min = value;
+        }
     }
 }

@@ -21,11 +21,13 @@ export class FixMap<KeyType, ValueType> {
         this._map = new Map<KeyType, ValueType>();
     }
     get(key: KeyType): ValueType {
-        let value = this.find(key);
-        if (value === undefined) {
+        let value = this._map.get(key);
+        // has(key) is checked only when the value is undefined, to keep a single lookup in the common case
+        // while preserving an entry explicitly set to undefined
+        if (value === undefined && !this._map.has(key)) {
             this._map.set(key, (value = this._initValue()));
         }
-        return value;
+        return value as ValueType;
     }
     find(key: KeyType): ValueType | undefined {
         return this._map.get(key);
