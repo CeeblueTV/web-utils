@@ -345,6 +345,27 @@ describe('WebSocketReliable', () => {
             expect(ws.opened).toBe(true);
         });
 
+        it('should queue the messages sent from onClose after a reopen', () => {
+            const { ws, onClose } = connect();
+            // immediate reconnection on close, with a message sent and a flush before the connection is established
+            onClose.mockImplementation(() => {
+                ws.open(url);
+                expect(ws.opened).toBe(false);
+                ws.send('Hello');
+                ws.flush();
+            });
+
+            socket().disconnect(1006);
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(FakeWebSocket.instances).toHaveLength(2);
+            expect(socket().send).not.toHaveBeenCalled();
+            expect(ws.queueing).toEqual(['Hello']);
+
+            socket().accept();
+            expect(socket().send.mock.calls).toEqual([['Hello']]);
+            expect(ws.queueing).toEqual([]);
+        });
+
         it('should not loop with a handler which reconnects on every close', () => {
             vi.useFakeTimers();
             const { ws, onClose } = connect();
