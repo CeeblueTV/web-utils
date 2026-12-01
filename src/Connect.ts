@@ -233,11 +233,12 @@ export function defineMediaExt(type: Type, params: Params) {
     // Compute appropriate mediaExt out parameter
     if (!params.mediaExt) {
         try {
-            const url = new URL(params.endPoint);
+            // Parse endPoint like buildURL does, it can come without protocol: `(proto://)domain(:port/path)`
+            const url = new URL(NetAddress.fixProtocol('http', params.endPoint));
             // Set mediaExt with ?ext= param when set OR url extension
             params.mediaExt = url.searchParams.get('ext') ?? Util.getExtension(Util.getFile(url.pathname));
         } catch {
-            // not an URL, it's only a host
+            // empty or invalid endPoint
             params.mediaExt = '';
         }
     }
