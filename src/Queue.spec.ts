@@ -30,6 +30,29 @@ describe('Queue', () => {
             expect(() => new Queue(-1)).toThrow('capacity cannot be negative or NaN');
             expect(() => new Queue(NaN)).toThrow('capacity cannot be negative or NaN');
         });
+
+        it('should not call a capacity setter overridden by a subclass', () => {
+            // such a setter would run before the subclass is initialized
+            let calls = 0;
+            class Sub extends Queue<string> {
+                get capacity(): number | undefined {
+                    return super.capacity;
+                }
+                set capacity(value: number | undefined) {
+                    ++calls;
+                    super.capacity = value;
+                }
+            }
+            const sub = new Sub(2);
+            expect(calls).toBe(0);
+            expect(sub.capacity).toBe(2);
+            sub.push('a').push('b').push('c');
+            expect([...sub]).toEqual(['b', 'c']);
+
+            sub.capacity = 1;
+            expect(calls).toBe(1);
+            expect([...sub]).toEqual(['c']);
+        });
     });
 
     describe('push', () => {
@@ -114,6 +137,25 @@ describe('Queue', () => {
 
             queue.push('d');
             expect([...queue]).toEqual(['c', 'd']);
+        });
+
+        it('should remove with _remove only when capacity is reduced', () => {
+            // a subclass knows these removals by overriding _remove, like Numbers does
+            const removed = new Array<number[]>();
+            class Tracked extends Queue<string> {
+                protected _remove(index: number, count: number) {
+                    removed.push([index, count]);
+                    super._remove(index, count);
+                }
+            }
+            const tracked = new Tracked();
+            tracked.push('a').push('b').push('c');
+            tracked.capacity = 3;
+            tracked.capacity = undefined;
+            expect(removed).toEqual([]);
+            tracked.capacity = 1;
+            expect(removed).toEqual([[0, 2]]);
+            expect([...tracked]).toEqual(['c']);
         });
 
         it('should keep the elements when capacity is increased', () => {

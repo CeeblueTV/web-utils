@@ -5,6 +5,19 @@
  */
 
 /**
+ * Check a capacity
+ * @returns the capacity checked
+ * @throws Error if capacity is negative or NaN
+ */
+function checkCapacity(capacity?: number): number | undefined {
+    // !(capacity >= 0) rather than capacity < 0 to reject NaN too
+    if (capacity != null && !(capacity >= 0)) {
+        throw Error('capacity cannot be negative or NaN');
+    }
+    return capacity;
+}
+
+/**
  * Queue typed similar to a {@link https://en.cppreference.com/w/cpp/container/queue | std::queue<Type>} with possibility to limit the capacity like a FIFO
  * @example
  * const queue = new Queue<number>(2);
@@ -34,13 +47,9 @@ export class Queue<Type> {
      * @throws Error if value is negative or NaN
      */
     set capacity(value: number | undefined) {
-        // !(value >= 0) rather than value < 0 to reject NaN too
-        if (value != null && !(value >= 0)) {
-            throw Error('capacity cannot be negative or NaN');
-        }
-        this._capacity = value;
+        this._capacity = checkCapacity(value);
         if (value != null && this._queue.length > value) {
-            this._queue.splice(0, this._queue.length - value);
+            this._remove(0, this._queue.length - value);
         }
     }
 
@@ -73,9 +82,19 @@ export class Queue<Type> {
      * @throws Error if capacity is negative or NaN
      */
     constructor(capacity?: number) {
-        // create the queue first, the capacity setter uses it
         this._queue = new Array<Type>();
-        this.capacity = capacity;
+        // No capacity setter here: overridden by a subclass, it would run before this subclass is initialized
+        this._capacity = checkCapacity(capacity);
+    }
+
+    /**
+     * Remove elements without any call to {@link pop}, to override if the subclass has to know these removals.
+     * Called today only to remove the first elements exceeding a capacity reduced
+     * @param index index of the first element to remove
+     * @param count number of elements to remove, always positive
+     */
+    protected _remove(index: number, count: number) {
+        this._queue.splice(index, count);
     }
 
     /**

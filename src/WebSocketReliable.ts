@@ -188,6 +188,9 @@ export class WebSocketReliable extends EventEmitter {
         // Create the WebSocket first: it throws on an invalid url, in which case the socket has to stay closed
         const ws = (this._ws = new WebSocket(url, protocols));
         this._closed = false;
+        // Not established yet: on a reopen from onClose it is still the state of the previous connection,
+        // and a message sent right after would be sent on a socket which is connecting
+        this._opened = false;
         ws.binaryType = this.binaryType;
         ws.onmessage = e => {
             this._recvByteRate.addBytes(e.data.byteLength ?? e.data.length);
