@@ -85,6 +85,44 @@ describe('Connect', () => {
             defineMediaExt(Type.DIRECT_STREAMING, params);
             expect(params.mediaExt).toBe('flv');
         });
+
+        it('should set media extension from an endPoint without protocol', () => {
+            const params: Params = { endPoint: 'example.com/wrts/stream.mp4' };
+            defineMediaExt(Type.WRTS, params);
+            expect(params.mediaExt).toBe('mp4');
+
+            params.endPoint = 'example.com/wrts/stream.rts?ext=mp4';
+            params.mediaExt = undefined; // important: force recompute
+            defineMediaExt(Type.WRTS, params);
+            expect(params.mediaExt).toBe('mp4');
+
+            params.endPoint = 'example.com:8443/wrts/stream.mp4';
+            params.mediaExt = undefined;
+            defineMediaExt(Type.WRTS, params);
+            expect(params.mediaExt).toBe('mp4');
+
+            params.endPoint = '/example.com/wrts/stream.mp4';
+            params.mediaExt = undefined;
+            defineMediaExt(Type.WRTS, params);
+            expect(params.mediaExt).toBe('mp4');
+        });
+
+        it('should not take a part of the host as media extension', () => {
+            const params: Params = { endPoint: 'example.com:8443' };
+            defineMediaExt('UNKNOWN' as Type, params);
+            expect(params.mediaExt).toBe('');
+
+            params.endPoint = 'https://example.com';
+            params.mediaExt = undefined;
+            defineMediaExt('UNKNOWN' as Type, params);
+            expect(params.mediaExt).toBe('');
+        });
+
+        it('should set an empty media extension for an empty endPoint', () => {
+            const params: Params = { endPoint: '' };
+            defineMediaExt('UNKNOWN' as Type, params);
+            expect(params.mediaExt).toBe('');
+        });
     });
 
     describe('buildURL', () => {
