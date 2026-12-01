@@ -33,12 +33,13 @@ export type WebSocketReliableError =
  * if need to purge it or remove some queued message. Use it all together can help to prioritize messages or control overload.
  * @example
  * const ws = new WebSocketReliable(url);
- * ws.onClose = (error?:string) => {
+ * ws.onClose = (error?:WebSocketReliableError) => {
  *    if(error) {
  *       console.error(error);
+ *       // reconnection attempt every seconds, only on error:
+ *       // without error the close is intentional (call to close)
+ *       setTimeout(() => ws.open(url), 1000);
  *    }
- *    // reconnection attempt every seconds
- *    setTimeout(() => ws.open(url), 1000);
  * }
  * ws.onMessage = (message:string) => {
  *    console.log(message);
@@ -171,13 +172,22 @@ export class WebSocketReliable extends EventEmitter {
     }
 
     /**
-     * Open a WebSocket connection
+     * Open a WebSocket connection.
+     * The socket has to be closed: a call on a socket already connected or connecting is refused with an error log,
+     * call {@link close} before to open another connection.
      * @param url url of the websocket endpoint
      * @returns this
      */
-    open(url: URL | string, protocols?: string | string[]) {
-        this._closed = false;
+    open(url: URL | string, protocols?: string | string[]): WebSocketReliable {
+        if (!this._closed) {
+            // Refuse rather than replace the connection: no hidden onClose, on which a reconnection could loop,
+            // and the previous socket can't stay connected with its handlers
+            this.log(`WebSocketReliable is already opened on ${this.url}, close it before to open ${url}`).error();
+            return this;
+        }
+        // Create the WebSocket first: it throws on an invalid url, in which case the socket has to stay closed
         const ws = (this._ws = new WebSocket(url, protocols));
+        this._closed = false;
         ws.binaryType = this.binaryType;
         ws.onmessage = e => {
             this._recvByteRate.addBytes(e.data.byteLength ?? e.data.length);
@@ -225,7 +235,7 @@ export class WebSocketReliable extends EventEmitter {
      * @param queueing When set it reports the sending to a more later call to flush
      * @returns this
      */
-    send(message: string | ArrayBuffer | ArrayBufferView, queueing: boolean = false) {
+    send(message: string | ArrayBuffer | ArrayBufferView, queueing: boolean = false): WebSocketReliable {
         if (this._closed) {
             throw Error('Open socket before to send data');
         }
@@ -239,13 +249,16 @@ export class WebSocketReliable extends EventEmitter {
     }
 
     /**
-     * Send queueing messages
+     * Send queueing messages, does nothing while the connection is not established:
+     * messages stay queued and are sent on connection
      */
     flush() {
-        if (this._ws) {
-            for (const message of this._queueing) {
-                this._send(message);
-            }
+        if (!this._opened) {
+            // a WebSocket throws if a message is sent while connecting
+            return;
+        }
+        for (const message of this._queueing) {
+            this._send(message);
         }
         this._queueing.length = 0;
         this._queueingBytes = 0;
@@ -262,13 +275,17 @@ export class WebSocketReliable extends EventEmitter {
         this._closed = true;
         this._ws.onopen = this._ws.onclose = this._ws.onmessage = null; // otherwise can receive message AFTER close!
         this._ws.close(); // Don't set to undefined to keep this._ws properties valid!
-        // release resources!
 
+        // release resources!
         this._queueing.length = 0;
         this._queueingBytes = 0;
-        this.onClose(error);
-        // Reset _opened in last to allow to differenciate in onClose an error while connecting OR while connected
-        this._opened = false;
+        try {
+            this.onClose(error);
+        } finally {
+            // Reset _opened in last to allow to differenciate in onClose an error while connecting OR while connected,
+            // and even if onClose throws: otherwise the next connection would be seen as already established
+            this._opened = false;
+        }
     }
 
     private _send(message: string | ArrayBuffer | ArrayBufferView) {
