@@ -39,8 +39,13 @@ export class Queue<Type> {
             throw Error('capacity cannot be negative or NaN');
         }
         this._capacity = value;
-        if (value != null && this._queue.length > value) {
-            this._queue.splice(0, this._queue.length - value);
+        if (value == null) {
+            return;
+        }
+        // Remove with pop, like push does, to let a subclass track every removal by overriding pop only.
+        // The count is fixed before the loop to never depend on what an overridden pop removes
+        for (let count = this._queue.length - value; count > 0; --count) {
+            this.pop();
         }
     }
 

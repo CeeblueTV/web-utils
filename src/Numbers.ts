@@ -37,27 +37,6 @@ export class Numbers extends Queue<number> {
         return this._average;
     }
 
-    /**
-     * Maximum capacity for the collection, if not set collection has unlimited capacity
-     */
-    get capacity(): number | undefined {
-        return super.capacity;
-    }
-
-    /**
-     * Set a maximum capacity for the collection,
-     * if you push new value exceding this capacity the firsts are removed (FIFO)
-     * if set to undefined the collection is unlimited
-     */
-    set capacity(value: number | undefined) {
-        const size = this.size;
-        super.capacity = value;
-        if (this.size !== size) {
-            // values have been removed without any call to pop
-            this._compute();
-        }
-    }
-
     private _average?: number;
     private _sum: number = 0;
     // Start from the opposite infinite to get the first value pushed always assigned to both,
