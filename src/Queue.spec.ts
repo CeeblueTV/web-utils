@@ -139,20 +139,22 @@ describe('Queue', () => {
             expect([...queue]).toEqual(['c', 'd']);
         });
 
-        it('should remove with pop when capacity is reduced', () => {
-            // a subclass tracks every removal by overriding pop only, like Numbers does
-            const popped = new Array<string | undefined>();
+        it('should remove with _remove only when capacity is reduced', () => {
+            // a subclass knows these removals by overriding _remove, like Numbers does
+            const removed = new Array<number[]>();
             class Tracked extends Queue<string> {
-                pop() {
-                    const value = super.pop();
-                    popped.push(value);
-                    return value;
+                protected _remove(index: number, count: number) {
+                    removed.push([index, count]);
+                    super._remove(index, count);
                 }
             }
             const tracked = new Tracked();
             tracked.push('a').push('b').push('c');
+            tracked.capacity = 3;
+            tracked.capacity = undefined;
+            expect(removed).toEqual([]);
             tracked.capacity = 1;
-            expect(popped).toEqual(['a', 'b']);
+            expect(removed).toEqual([[0, 2]]);
             expect([...tracked]).toEqual(['c']);
         });
 

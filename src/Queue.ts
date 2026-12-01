@@ -48,13 +48,8 @@ export class Queue<Type> {
      */
     set capacity(value: number | undefined) {
         this._capacity = checkCapacity(value);
-        if (value == null) {
-            return;
-        }
-        // Remove with pop, like push does, to let a subclass track every removal by overriding pop only.
-        // The count is fixed before the loop to never depend on what an overridden pop removes
-        for (let count = this._queue.length - value; count > 0; --count) {
-            this.pop();
+        if (value != null && this._queue.length > value) {
+            this._remove(0, this._queue.length - value);
         }
     }
 
@@ -90,6 +85,16 @@ export class Queue<Type> {
         this._queue = new Array<Type>();
         // No capacity setter here: overridden by a subclass, it would run before this subclass is initialized
         this._capacity = checkCapacity(capacity);
+    }
+
+    /**
+     * Remove elements without any call to {@link pop}, to override if the subclass has to know these removals.
+     * Called today only to remove the first elements exceeding a capacity reduced
+     * @param index index of the first element to remove
+     * @param count number of elements to remove, always positive
+     */
+    protected _remove(index: number, count: number) {
+        this._queue.splice(index, count);
     }
 
     /**

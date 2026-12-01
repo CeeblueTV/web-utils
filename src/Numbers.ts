@@ -100,6 +100,11 @@ export class Numbers extends Queue<number> {
         return this;
     }
 
+    protected _remove(index: number, count: number) {
+        super._remove(index, count);
+        this._compute();
+    }
+
     /**
      * Compute again sum, minimum and maximum from the values of the collection
      */
